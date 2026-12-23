@@ -1,0 +1,84 @@
+[
+  {
+    "id": "RB-DB-POOL",
+    "title": "Database Connection Pool Exhaustion",
+    "keywords": ["db", "database", "pool", "connection", "timeout", "503", "postgres", "mysql", "dbpooltimeout"],
+    "severity_guidance": "SEV1 if customer-facing checkout/payments are down; SEV2 if degraded.",
+    "immediate_actions": [
+      "Check active vs. idle connections and long-running queries in pg_stat_activity / SHOW PROCESSLIST.",
+      "Temporarily shed non-critical background jobs and enable circuit breaking on slow downstream reads.",
+      "Terminate stuck idle-in-transaction sessions after verifying they are safe to cancel.",
+      "Restart affected pods only after verifying pool sizing won't immediately re-saturate the DB."
+    ],
+    "verification": [
+      "Confirm pool utilization stays below 75% for 15 minutes.",
+      "Verify HTTP 5xx error rate returns below 0.5% and p95 latency stabilizes."
+    ],
+    "escalation": "Database On-Call (@dba-oncall) + Service Owner"
+  },
+  {
+    "id": "RB-API-5XX",
+    "title": "API 5xx Error Spike / Service Outage",
+    "keywords": ["5xx", "500", "502", "503", "504", "outage", "down", "latency", "spike", "api"],
+    "severity_guidance": "SEV1 for core endpoints affecting >1,000 users; SEV2 for partial regional impact.",
+    "immediate_actions": [
+      "Check recent deployments and feature-flag changes in the past 60 minutes; roll back if correlated.",
+      "Inspect upstream dependency health (auth, DB, cache, payment gateway) and rate limits.",
+      "Scale healthy replicas horizontally if CPU/memory saturation is driving timeouts.",
+      "Post initial status update within 15 minutes on the incident status page."
+    ],
+    "verification": [
+      "Synthetic health checks pass across all regions for 10 consecutive minutes.",
+      "Error budget burn rate returns to baseline."
+    ],
+    "escalation": "SRE Incident Commander (@sre-ic) + Platform Lead"
+  },
+  {
+    "id": "RB-CRED-LEAK",
+    "title": "Compromised Credentials or Secret Exposure",
+    "keywords": ["secret", "key", "token", "leak", "exposed", "password", "credential", "unauthorized", "iam"],
+    "severity_guidance": "SEV1 if production credentials or customer PII access are exposed.",
+    "immediate_actions": [
+      "Immediately revoke and rotate the exposed API key, token, or IAM credential.",
+      "Audit CloudTrail/access logs for anomalous IPs, privilege escalation, or bulk data exports.",
+      "Scrub the secret from git history/CI logs and enforce secret-scanning hooks.",
+      "Preserve forensic logs in an immutable bucket before cleanup."
+    ],
+    "verification": [
+      "Confirm old credentials return 401/403 across all environments.",
+      "Verify no unauthorized active sessions remain."
+    ],
+    "escalation": "Security On-Call (@secops) + Legal/Privacy if PII affected"
+  },
+  {
+    "id": "RB-MEMORY-OOM",
+    "title": "Memory Leak & OOMKilled Pods",
+    "keywords": ["oom", "oomkilled", "memory", "leak", "heap", "crashloop", "restart", "ram"],
+    "severity_guidance": "SEV2 if recurring CrashLoopBackOff degrades capacity; SEV1 if total outage.",
+    "immediate_actions": [
+      "Capture heap dump / memory profile from a degraded instance before restarting.",
+      "Compare memory growth curves with the latest release or traffic payload change.",
+      "Increase replica count or apply temporary memory limit bump only as short-term relief.",
+      "Check for unbounded caches, unclosed streams, or oversized request payloads."
+    ],
+    "verification": [
+      "Zero OOMKilled events over 30 minutes and flat RSS trend under peak traffic."
+    ],
+    "escalation": "Service Owner + Runtime Performance Team"
+  },
+  {
+    "id": "RB-TLS-DNS",
+    "title": "DNS Resolution or Expired TLS Certificate",
+    "keywords": ["tls", "ssl", "certificate", "expired", "dns", "nxdomain", "handshake", "https"],
+    "severity_guidance": "SEV1 for production domains failing HTTPS handshakes or DNS resolution.",
+    "immediate_actions": [
+      "Inspect certificate expiration and chain validity with openssl/cert-manager status.",
+      "Trigger emergency certificate renewal and verify propagation at edge/CDN.",
+      "Check DNS TTL, authoritative records, and recent registrar/Terraform changes."
+    ],
+    "verification": [
+      "Confirm valid TLS chain and DNS resolution from multiple global probes."
+    ],
+    "escalation": "Infrastructure Networking (@netops)"
+  }
+]

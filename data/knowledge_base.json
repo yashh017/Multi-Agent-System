@@ -1,0 +1,99 @@
+[
+  {
+    "id": "kb-jwst",
+    "topic": "James Webb Space Telescope",
+    "category": "Space & Astronomy",
+    "summary": "The James Webb Space Telescope (JWST) is the largest optical and infrared space observatory ever launched, developed by NASA with ESA and CSA. It observes distant galaxies, exoplanet atmospheres, and star formation in infrared wavelengths.",
+    "facts": [
+      "Launched on December 25, 2021 aboard an Ariane 5 rocket from Kourou, French Guiana.",
+      "Orbits the Sun at the Sun-Earth L2 Lagrange point (~1.5 million km from Earth), NOT in Earth orbit.",
+      "Features a 6.5-meter gold-coated beryllium segmented primary mirror.",
+      "Uses a five-layer tennis-court-sized sunshield to keep instruments below 50 K."
+    ],
+    "sources": ["NASA Webb Mission Overview", "ESA Science & Technology"]
+  },
+  {
+    "id": "kb-crispr",
+    "topic": "CRISPR-Cas9",
+    "category": "Biotechnology",
+    "summary": "CRISPR-Cas9 is a genome-editing system adapted from bacterial antiviral defenses that allows targeted modification of DNA sequences in living organisms.",
+    "facts": [
+      "Adapted for programmable gene editing by Jennifer Doudna and Emmanuelle Charpentier (2012), who won the 2020 Nobel Prize in Chemistry.",
+      "Uses a guide RNA (gRNA) to direct the Cas9 endonuclease to a specific DNA sequence.",
+      "Casgevy (exa-cel) became the first CRISPR-based therapy approved by regulators in late 2023 for sickle cell disease."
+    ],
+    "sources": ["Nobel Prize in Chemistry 2020", "FDA Approval Notice 2023"]
+  },
+  {
+    "id": "kb-transformer",
+    "topic": "Transformer Architecture",
+    "category": "Artificial Intelligence",
+    "summary": "The Transformer is a deep learning architecture introduced in 2017 that replaces recurrence with self-attention mechanisms, enabling scalable parallel training of large language and multimodal models.",
+    "facts": [
+      "Introduced in the paper 'Attention Is All You Need' (Vaswani et al., 2017).",
+      "Core mechanism is scaled dot-product multi-head self-attention combined with positional encoding.",
+      "Standard self-attention has quadratic O(n^2) time and memory complexity with respect to sequence length n."
+    ],
+    "sources": ["Vaswani et al., NeurIPS 2017"]
+  },
+  {
+    "id": "kb-http3",
+    "topic": "HTTP/3 and QUIC",
+    "category": "Computer Networking",
+    "summary": "HTTP/3 is the third major version of the Hypertext Transfer Protocol, running over QUIC (UDP-based) instead of TCP to reduce connection setup latency and eliminate TCP head-of-line blocking.",
+    "facts": [
+      "Standardized by the IETF as RFC 9114 in June 2022.",
+      "Integrates TLS 1.3 directly into the QUIC transport handshake.",
+      "Multiplexed streams remain independent when a single UDP packet is dropped."
+    ],
+    "sources": ["IETF RFC 9114", "IETF RFC 9000 (QUIC)"]
+  },
+  {
+    "id": "kb-paris-agreement",
+    "topic": "Paris Agreement",
+    "category": "Climate & Policy",
+    "summary": "The Paris Agreement is a legally binding international treaty on climate change adopted under the UNFCCC to limit global warming and strengthen climate adaptation.",
+    "facts": [
+      "Adopted on December 12, 2015 at COP21 in Paris and entered into force on November 4, 2016.",
+      "Aims to hold global average temperature rise well below 2°C above pre-industrial levels, pursuing efforts to limit it to 1.5°C.",
+      "Countries submit Nationally Determined Contributions (NDCs) updated every five years."
+    ],
+    "sources": ["UNFCCC Paris Agreement Text"]
+  },
+  {
+    "id": "kb-quantum-computing",
+    "topic": "Quantum Computing Basics",
+    "category": "Physics & Computing",
+    "summary": "Quantum computing leverages quantum-mechanical phenomena such as superposition and entanglement on qubits to tackle specific computational problems differently from classical computers.",
+    "facts": [
+      "Shor's algorithm (1994) offers exponential speedup for integer factorization, impacting classical RSA cryptography.",
+      "Grover's algorithm (1996) provides a quadratic speedup for unstructured search.",
+      "Physical qubits suffer from decoherence, making quantum error correction essential for fault-tolerant systems."
+    ],
+    "sources": ["NIST Post-Quantum Cryptography FAQ", "Nielsen & Chuang Reference"]
+  },
+  {
+    "id": "kb-moon-landing",
+    "topic": "Apollo 11 Moon Landing",
+    "category": "History",
+    "summary": "Apollo 11 was the first crewed spaceflight to land humans on the Moon, fulfilling President John F. Kennedy's 1961 goal.",
+    "facts": [
+      "Lunar module Eagle landed in the Sea of Tranquility on July 20, 1969 (UTC).",
+      "Neil Armstrong and Buzz Aldrin walked on the lunar surface while Michael Collins orbited overhead in Columbia.",
+      "Approximately 21.5 kg of lunar material was returned to Earth for scientific study."
+    ],
+    "sources": ["NASA Apollo 11 Mission Report"]
+  },
+  {
+    "id": "kb-renewable-energy",
+    "topic": "Solar and Wind Energy Efficiency",
+    "category": "Energy & Environment",
+    "summary": "Solar photovoltaics and wind turbines convert abundant renewable energy into electricity, with rapid cost declines over the past decade.",
+    "facts": [
+      "Commercial silicon solar panels typically achieve 18% to 23% power conversion efficiency.",
+      "Modern utility-scale wind turbines operate roughly between 35% and 45% of the theoretical Betz limit of 59.3%.",
+      "Grid-scale battery storage (Li-ion, LFP) is commonly deployed to balance intermittent renewable generation."
+    ],
+    "sources": ["IEA Renewables Report", "NREL Best Research-Cell Efficiency Chart"]
+  }
+]

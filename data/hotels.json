@@ -1,0 +1,137 @@
+{
+  "hotels": [
+    {
+      "id": "HTL-TYO-01",
+      "name": "Sakura Horizon Hotel",
+      "city": "Tokyo",
+      "neighborhood": "Shinjuku",
+      "rating": 4.7,
+      "amenities": ["Free Wi-Fi", "Onsen Spa", "Airport Shuttle", "Breakfast Included"],
+      "rooms": {
+        "Standard": {"price_per_night": 165, "available": 6},
+        "Deluxe": {"price_per_night": 225, "available": 4},
+        "Suite": {"price_per_night": 390, "available": 2}
+      }
+    },
+    {
+      "id": "HTL-TYO-02",
+      "name": "Ginza Cedar Boutique",
+      "city": "Tokyo",
+      "neighborhood": "Ginza",
+      "rating": 4.8,
+      "amenities": ["Free Wi-Fi", "Rooftop Bar", "Fitness Center", "Concierge"],
+      "rooms": {
+        "Deluxe": {"price_per_night": 295, "available": 3},
+        "Suite": {"price_per_night": 480, "available": 1}
+      }
+    },
+    {
+      "id": "HTL-NYC-01",
+      "name": "Midtown Velvet Inn",
+      "city": "New York",
+      "neighborhood": "Midtown Manhattan",
+      "rating": 4.5,
+      "amenities": ["Free Wi-Fi", "Gym", "24h Room Service", "Business Lounge"],
+      "rooms": {
+        "Standard": {"price_per_night": 210, "available": 8},
+        "Deluxe": {"price_per_night": 285, "available": 5},
+        "Suite": {"price_per_night": 520, "available": 2}
+      }
+    },
+    {
+      "id": "HTL-PAR-01",
+      "name": "Maison Seine Riverside",
+      "city": "Paris",
+      "neighborhood": "Le Marais",
+      "rating": 4.6,
+      "amenities": ["Free Wi-Fi", "Courtyard Café", "Late Checkout", "Balcony Views"],
+      "rooms": {
+        "Standard": {"price_per_night": 190, "available": 4},
+        "Deluxe": {"price_per_night": 270, "available": 3},
+        "Suite": {"price_per_night": 460, "available": 1}
+      }
+    },
+    {
+      "id": "HTL-LON-01",
+      "name": "Kensington Terrace Suites",
+      "city": "London",
+      "neighborhood": "South Kensington",
+      "rating": 4.7,
+      "amenities": ["Free Wi-Fi", "Afternoon Tea", "Gym", "Concierge"],
+      "rooms": {
+        "Standard": {"price_per_night": 180, "available": 7},
+        "Deluxe": {"price_per_night": 255, "available": 5},
+        "Suite": {"price_per_night": 440, "available": 2}
+      }
+    },
+    {
+      "id": "HTL-BLR-01",
+      "name": "Gardenia Tech Suites",
+      "city": "Bengaluru",
+      "neighborhood": "Indiranagar",
+      "rating": 4.6,
+      "amenities": ["Free Wi-Fi", "Co-working Lounge", "Pool", "Airport Pickup"],
+      "rooms": {
+        "Standard": {"price_per_night": 95, "available": 10},
+        "Deluxe": {"price_per_night": 140, "available": 6},
+        "Suite": {"price_per_night": 240, "available": 3}
+      }
+    }
+  ],
+  "dining": [
+    {
+      "name": "Kuro Ramen Lab",
+      "city": "Tokyo",
+      "neighborhood": "Shinjuku",
+      "cuisine": "Ramen / Japanese",
+      "budget": "$",
+      "rating": 4.8,
+      "highlights": "Rich black garlic tonkotsu and vegan yuzu shio bowls."
+    },
+    {
+      "name": "Umai Kappo Counter",
+      "city": "Tokyo",
+      "neighborhood": "Ginza",
+      "cuisine": "Omakase / Japanese",
+      "budget": "$$$",
+      "rating": 4.9,
+      "highlights": "Seasonal 12-course tasting menu; reservation recommended."
+    },
+    {
+      "name": "Bistro Lumiere",
+      "city": "Paris",
+      "neighborhood": "Le Marais",
+      "cuisine": "French",
+      "budget": "$$",
+      "rating": 4.6,
+      "highlights": "Classic onion soup, duck confit, and natural wine list."
+    },
+    {
+      "name": "Harlem Hearth Kitchen",
+      "city": "New York",
+      "neighborhood": "Midtown Manhattan",
+      "cuisine": "American",
+      "budget": "$$",
+      "rating": 4.5,
+      "highlights": "Wood-fired comfort dishes and craft mocktails."
+    },
+    {
+      "name": "Saffron Table",
+      "city": "London",
+      "neighborhood": "South Kensington",
+      "cuisine": "Indian",
+      "budget": "$$",
+      "rating": 4.7,
+      "highlights": "Modern regional plates with vegetarian tasting menu."
+    },
+    {
+      "name": "Filter & Spice",
+      "city": "Bengaluru",
+      "neighborhood": "Indiranagar",
+      "cuisine": "South Indian",
+      "budget": "$",
+      "rating": 4.8,
+      "highlights": "Artisanal dosas, heirloom rice bowls, and Chikmagalur filter coffee."
+    }
+  ]
+}
