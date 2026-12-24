@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -18,8 +17,6 @@ from agents.intermediator import MultiAgentSystem
 from agents.remote_facts_research import RemoteAgentError
 from core.config import (
     AVAILABLE_MODELS,
-    DEFAULT_XAI_BASE_URL,
-    GROQ_BASE_URL,
     GROQ_MODELS,
     Settings,
     is_groq_key,
@@ -123,12 +120,8 @@ def _init_session_state() -> None:
         st.session_state.incident_tools = IncidentToolset()
 
 
-def _build_system(api_key: str, model: str, base_url: str) -> MultiAgentSystem:
-    settings = Settings.from_env(
-        api_key_override=api_key,
-        model_override=model,
-        base_url_override=base_url,
-    )
+def _build_system(model: str) -> MultiAgentSystem:
+    settings = Settings.from_env(model_override=model)
     return MultiAgentSystem(
         settings=settings,
         research_tools=st.session_state.research_tools,
@@ -214,41 +207,29 @@ def _render_result_metadata(result: OrchestrationResult) -> None:
                 )
 
 
-def _render_sidebar() -> tuple[str, str, str]:
+def _render_sidebar() -> tuple[str, bool]:
+    env_settings = Settings.from_env()
+    groq = is_groq_key(env_settings.api_key)
     with st.sidebar:
         st.markdown("## ⚙️ Configuration")
-        default_key = os.getenv("XAI_API_KEY", "")
-        api_key = st.text_input(
-            "API Key (xAI or Groq)",
-            value=default_key,
-            type="password",
-            help="Loaded from XAI_API_KEY env/.env if set. Never saved to disk by the UI.",
-        )
-        groq = is_groq_key(api_key)
         models = GROQ_MODELS if groq else AVAILABLE_MODELS
-        default_model = os.getenv("GROK_MODEL", models[0])
-        model_index = models.index(default_model) if default_model in models else 0
+        model_index = models.index(env_settings.model) if env_settings.model in models else 0
         model = st.selectbox("Model", models, index=model_index)
-        default_base_url = os.getenv("XAI_BASE_URL", DEFAULT_XAI_BASE_URL)
-        if groq and "api.x.ai" in default_base_url:
-            default_base_url = GROQ_BASE_URL
-        with st.expander("Advanced Endpoint", expanded=False):
-            base_url = st.text_input(
-                "API Base URL",
-                value=default_base_url,
-                help="OpenAI-compatible endpoint, chosen from the key type.",
-            )
 
-        if api_key.strip():
-            st.success("API key configured — ready to route queries.")
+        if env_settings.api_key:
+            st.success("Server API key configured — ready to route queries.")
         else:
-            st.warning("Enter an xAI or Groq API key to send live queries.")
+            st.warning("Set `XAI_API_KEY` on the server (`.env` or Azure App Settings) to send live queries.")
 
-        env_settings = Settings.from_env()
         if env_settings.has_remote_facts_agent:
             st.info("Facts & Research Agent: **Remote API connected**")
         else:
-            st.caption("Facts & Research Agent: Local built-in (set `FACTS_AGENT_API_URL` & `FACTS_AGENT_API_KEY` in `.env` to use remote).")
+            st.caption("Facts & Research Agent: Local built-in.")
+
+        if env_settings.has_remote_code_review_agent:
+            st.info("Code Review Agent: **Remote API connected**")
+        else:
+            st.caption("Code Review Agent: Local built-in.")
 
         st.divider()
         st.markdown("## 🧩 The 5 Agents")
@@ -291,7 +272,7 @@ def _render_sidebar() -> tuple[str, str, str]:
             st.session_state.incident_tools.reset()
             st.toast("Demo bookings and incident tickets reset.")
 
-    return api_key, model, base_url
+    return model, groq
 
 
 def _finalize_result(result: OrchestrationResult) -> None:
@@ -315,7 +296,7 @@ def _finalize_result(result: OrchestrationResult) -> None:
     )
 
 
-def _render_chat_tab(api_key: str, model: str, base_url: str) -> None:
+def _render_chat_tab(model: str) -> None:
     if not st.session_state.messages:
         st.info(
             "Ask any question below—the **Intermediator Agent** will analyze your intent, "
@@ -347,7 +328,7 @@ def _render_chat_tab(api_key: str, model: str, base_url: str) -> None:
 
     with st.chat_message("assistant"):
         try:
-            system = _build_system(api_key=api_key, model=model, base_url=base_url)
+            system = _build_system(model=model)
             with st.spinner("Intermediator analyzing query and delegating to specialist..."):
                 result = system.ask(prompt, history=history)
         except GrokClientError as exc:
@@ -455,9 +436,9 @@ def _render_architecture_tab() -> None:
 
 def main() -> None:
     _init_session_state()
-    api_key, model, base_url = _render_sidebar()
+    model, groq = _render_sidebar()
 
-    provider = "Groq API" if is_groq_key(api_key) else "xAI Grok API"
+    provider = "Groq API" if groq else "xAI Grok API"
     st.markdown(
         f"""
         <div class="hub-header">
@@ -474,7 +455,7 @@ def main() -> None:
         ["💬 Chat", "📊 Live State", "🗺️ Architecture"]
     )
     with tab_chat:
-        _render_chat_tab(api_key=api_key, model=model, base_url=base_url)
+        _render_chat_tab(model=model)
     with tab_state:
         _render_live_state_tab()
     with tab_arch:

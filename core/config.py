@@ -57,11 +57,25 @@ class Settings:
     facts_agent_auth_header: str = "Authorization"
     facts_agent_auth_prefix: str = "Bearer"
     facts_agent_timeout: float = 130.0
+    code_review_agent_api_url: str | None = None
+    code_review_agent_api_key: str | None = None
+    code_review_agent_auth_header: str = "X-API-Key"
+    code_review_agent_auth_prefix: str = ""
+    code_review_agent_provider: str | None = None
+    code_review_agent_provider_key: str | None = None
+    code_review_agent_repo_id: str | None = None
+    code_review_agent_mode: str = "qa"
+    code_review_agent_timeout: float = 130.0
 
     @property
     def has_remote_facts_agent(self) -> bool:
         """Return True when both a remote endpoint URL and API key are configured."""
         return bool(self.facts_agent_api_url and self.facts_agent_api_key)
+
+    @property
+    def has_remote_code_review_agent(self) -> bool:
+        """Return True when both a remote Code Review endpoint URL and API key are configured."""
+        return bool(self.code_review_agent_api_url and self.code_review_agent_api_key)
 
     @classmethod
     def from_env(
@@ -112,6 +126,38 @@ class Settings:
         except ValueError:
             facts_agent_timeout = 130.0
 
+        code_review_agent_api_url = _clean_env_value(
+            os.getenv("CODE_REVIEW_AGENT_API_URL")
+        )
+        code_review_agent_api_key = _clean_env_value(
+            os.getenv("CODE_REVIEW_AGENT_API_KEY")
+        )
+        code_review_agent_auth_header = (
+            os.getenv("CODE_REVIEW_AGENT_AUTH_HEADER", "X-API-Key").strip()
+            or "X-API-Key"
+        )
+        code_review_agent_auth_prefix = os.getenv(
+            "CODE_REVIEW_AGENT_AUTH_PREFIX", ""
+        ).strip()
+        code_review_agent_provider = _clean_env_value(
+            os.getenv("CODE_REVIEW_AGENT_PROVIDER")
+        )
+        code_review_agent_provider_key = _clean_env_value(
+            os.getenv("CODE_REVIEW_AGENT_PROVIDER_KEY")
+        )
+        code_review_agent_repo_id = _clean_env_value(
+            os.getenv("CODE_REVIEW_AGENT_REPO_ID")
+        )
+        code_review_agent_mode = (
+            os.getenv("CODE_REVIEW_AGENT_MODE", "qa").strip() or "qa"
+        )
+        try:
+            code_review_agent_timeout = float(
+                os.getenv("CODE_REVIEW_AGENT_TIMEOUT", "130")
+            )
+        except ValueError:
+            code_review_agent_timeout = 130.0
+
         return cls(
             api_key=resolved_key,
             base_url=resolved_base_url,
@@ -122,4 +168,13 @@ class Settings:
             facts_agent_auth_header=facts_agent_auth_header,
             facts_agent_auth_prefix=facts_agent_auth_prefix,
             facts_agent_timeout=max(1.0, min(facts_agent_timeout, 300.0)),
+            code_review_agent_api_url=code_review_agent_api_url,
+            code_review_agent_api_key=code_review_agent_api_key,
+            code_review_agent_auth_header=code_review_agent_auth_header,
+            code_review_agent_auth_prefix=code_review_agent_auth_prefix,
+            code_review_agent_provider=code_review_agent_provider,
+            code_review_agent_provider_key=code_review_agent_provider_key,
+            code_review_agent_repo_id=code_review_agent_repo_id,
+            code_review_agent_mode=code_review_agent_mode,
+            code_review_agent_timeout=max(1.0, min(code_review_agent_timeout, 300.0)),
         )

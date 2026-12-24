@@ -11,6 +11,7 @@ from agents.code_review import CodeReviewAgent
 from agents.facts_research import FactsResearchAgent
 from agents.hospitality import HospitalityAgent
 from agents.incident_response import IncidentResponseAgent
+from agents.remote_code_review import RemoteCodeReviewAgent
 from agents.remote_facts_research import RemoteFactsResearchAgent
 from core.config import Settings
 from core.llm_client import create_grok_client
@@ -120,12 +121,14 @@ class IntermediatorAgent:
         specialists: dict[AgentId, Any],
         *,
         local_facts_fallback: Any | None = None,
+        local_code_review_fallback: Any | None = None,
         fallback_toolsets: dict[AgentId, Any] | None = None,
     ) -> None:
         self.client = client
         self.settings = settings
         self.specialists = specialists
         self.local_facts_fallback = local_facts_fallback
+        self.local_code_review_fallback = local_code_review_fallback
         self.fallback_toolsets = fallback_toolsets or {}
 
     def _build_routing_prompt(
@@ -483,17 +486,23 @@ class IntermediatorAgent:
             except Exception as exc:
                 errors.append(f"{meta.name} failed ({type(exc).__name__}: {exc})")
 
-        # Tier 1 fallback: if remote Facts & Research failed, try built-in local FactsResearchAgent.
+        # Tier 1 fallback: if a remote specialist failed, try its built-in local equivalent.
+        tier1_fallback = (
+            self.local_facts_fallback
+            if decision.selected_agent == AgentId.FACTS_RESEARCH
+            else self.local_code_review_fallback
+            if decision.selected_agent == AgentId.CODE_REVIEW
+            else None
+        )
         if (
             agent_response is None
-            and decision.selected_agent == AgentId.FACTS_RESEARCH
-            and self.local_facts_fallback is not None
-            and specialist is not self.local_facts_fallback
+            and tier1_fallback is not None
+            and specialist is not tier1_fallback
         ):
             fallback_used = True
             try:
                 local_resp = self._invoke_specialist(
-                    self.local_facts_fallback,
+                    tier1_fallback,
                     cleaned_query,
                     decision,
                     history,
@@ -568,6 +577,7 @@ class MultiAgentSystem:
         code_review_tools: CodeReviewToolset | None = None,
         incident_tools: IncidentToolset | None = None,
         facts_research_agent: Any | None = None,
+        code_review_agent: Any | None = None,
     ) -> None:
         self.settings = settings
         self.client = client if client is not None else create_grok_client(settings)
@@ -597,14 +607,36 @@ class MultiAgentSystem:
         else:
             selected_facts_agent = local_facts_agent
 
+        local_code_review_agent = CodeReviewAgent(
+            self.client, self.settings, self.code_review_tools
+        )
+        if code_review_agent is not None:
+            selected_code_review_agent: Any = code_review_agent
+        elif (
+            self.settings.has_remote_code_review_agent
+            and self.settings.code_review_agent_api_url
+            and self.settings.code_review_agent_api_key
+        ):
+            selected_code_review_agent = RemoteCodeReviewAgent(
+                api_url=self.settings.code_review_agent_api_url,
+                api_key=self.settings.code_review_agent_api_key,
+                timeout=self.settings.code_review_agent_timeout,
+                auth_header=self.settings.code_review_agent_auth_header,
+                auth_prefix=self.settings.code_review_agent_auth_prefix,
+                provider=self.settings.code_review_agent_provider,
+                provider_key=self.settings.code_review_agent_provider_key,
+                repo_id=self.settings.code_review_agent_repo_id,
+                mode=self.settings.code_review_agent_mode,
+            )
+        else:
+            selected_code_review_agent = local_code_review_agent
+
         self.specialists: dict[AgentId, BaseSpecialistAgent | Any] = {
             AgentId.FACTS_RESEARCH: selected_facts_agent,
             AgentId.HOSPITALITY: HospitalityAgent(
                 self.client, self.settings, self.hospitality_tools
             ),
-            AgentId.CODE_REVIEW: CodeReviewAgent(
-                self.client, self.settings, self.code_review_tools
-            ),
+            AgentId.CODE_REVIEW: selected_code_review_agent,
             AgentId.INCIDENT_RESPONSE: IncidentResponseAgent(
                 self.client, self.settings, self.incident_tools
             ),
@@ -614,6 +646,7 @@ class MultiAgentSystem:
             settings=self.settings,
             specialists=self.specialists,
             local_facts_fallback=local_facts_agent,
+            local_code_review_fallback=local_code_review_agent,
             fallback_toolsets={
                 AgentId.FACTS_RESEARCH: self.research_tools,
                 AgentId.HOSPITALITY: self.hospitality_tools,
