@@ -1,4 +1,4 @@
-# Agent Multi-Agent System 
+# Multi-Agent System 
 
 A standalone Python multi-agent hub powered by the **xAI Grok API** (via the OpenAI-compatible `openai` Python SDK pointing at `https://api.x.ai/v1`) and **Streamlit**.
 
