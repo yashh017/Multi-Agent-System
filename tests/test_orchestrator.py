@@ -542,3 +542,147 @@ def test_route_then_dispatch_respects_user_facts_mode(monkeypatch: Any) -> None:
     assert research_res.facts_mode == "research"
     assert sent_modes == ["check", "research"]
     assert len(client.chat.completions.calls) == 1
+
+
+class _FailingSpecialist:
+    def __init__(self, msg: str = "Agent offline") -> None:
+        self._msg = msg
+
+    def run(self, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(self._msg)
+
+
+class _FailingClient:
+    def __init__(self, error_msg: str = "Primary LLM down") -> None:
+        def _create(**kwargs: Any) -> Any:
+            raise RuntimeError(error_msg)
+
+        self.chat = py_types.SimpleNamespace(
+            completions=py_types.SimpleNamespace(create=_create)
+        )
+
+
+def test_remote_facts_failure_falls_back_to_local_facts_agent(monkeypatch: Any) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    def _fake_urlopen(req: Any, timeout: float = 0) -> Any:
+        raise urllib.error.HTTPError(
+            url=req.full_url,
+            code=503,
+            msg="Service Unavailable",
+            hdrs=None,  # type: ignore[arg-type]
+            fp=io.BytesIO(b"down"),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    decision = RoutingDecision(
+        selected_agent=AgentId.FACTS_RESEARCH,
+        confidence=0.95,
+        rationale="Claim verification.",
+        extracted_intent="verify_jwst",
+        facts_mode="check",
+    )
+    client = _FakeClient(
+        [
+            _make_completion(content=decision.model_dump_json()),
+            _make_completion(content="Answered by local Facts & Research fallback."),
+        ]
+    )
+    settings = Settings(
+        api_key="test-xai-key",
+        facts_agent_api_url="https://friend.example.com/api/facts",
+        facts_agent_api_key="secret-key",
+    )
+    system = MultiAgentSystem(settings=settings, client=client)
+
+    result = system.ask("Verify whether JWST orbits the Earth.")
+    assert result.fallback_used is True
+    assert "HTTP 503" in result.fallback_reason
+    assert result.facts_mode == "check"
+    assert result.response is not None
+    assert result.response.agent_name == "Facts & Research Agent (Local Fallback)"
+    assert "local Facts & Research fallback" in result.response.answer
+
+
+def test_any_specialist_failure_falls_back_to_intermediator_direct_llm() -> None:
+    for agent_id in AgentId:
+        decision = RoutingDecision(
+            selected_agent=agent_id,
+            confidence=0.94,
+            rationale="Matched specialist.",
+            extracted_intent="test_intent",
+        )
+        client = _FakeClient(
+            [
+                _make_completion(content=decision.model_dump_json()),
+                _make_completion(content=f"Backup answer for {agent_id.value}."),
+            ]
+        )
+        system = MultiAgentSystem(settings=Settings(api_key="test-xai-key"), client=client)
+        system.specialists[agent_id] = _FailingSpecialist("503 refusing requests")
+        if agent_id == AgentId.FACTS_RESEARCH:
+            system.intermediator.local_facts_fallback = None
+
+        result = system.ask(f"Test query for {agent_id.value}")
+        assert result.fallback_used is True
+        assert "503 refusing requests" in result.fallback_reason
+        assert result.response is not None
+        assert result.response.agent_name.startswith("Intermediator Fallback (")
+        assert result.response.answer == f"Backup answer for {agent_id.value}."
+
+
+def test_missing_specialist_uses_fallback_instead_of_keyerror() -> None:
+    decision = RoutingDecision(
+        selected_agent=AgentId.HOSPITALITY,
+        confidence=0.92,
+        rationale="Hotel search.",
+        extracted_intent="find_hotel",
+    )
+    client = _FakeClient(
+        [
+            _make_completion(content=decision.model_dump_json()),
+            _make_completion(content="Backup hotel suggestions."),
+        ]
+    )
+    system = MultiAgentSystem(settings=Settings(api_key="test-xai-key"), client=client)
+    del system.specialists[AgentId.HOSPITALITY]
+
+    result = system.ask("Find a hotel in Tokyo")
+    assert result.fallback_used is True
+    assert "not registered" in result.fallback_reason
+    assert result.response is not None
+    assert result.response.answer == "Backup hotel suggestions."
+
+
+def test_offline_local_tool_fallback_when_specialist_and_llm_both_fail() -> None:
+    cases = [
+        (AgentId.FACTS_RESEARCH, "James Webb Space Telescope launch", "search_knowledge_base"),
+        (AgentId.HOSPITALITY, "Find me a hotel in Tokyo", "search_hotels"),
+        (AgentId.CODE_REVIEW, "```python\nsubprocess.run(cmd, shell=True)\n```", "scan_security_issues"),
+        (AgentId.INCIDENT_RESPONSE, "payments-api down 503 DBPoolTimeout", "search_runbooks"),
+    ]
+    for agent_id, query, expected_tool in cases:
+        system = MultiAgentSystem(
+            settings=Settings(api_key="test-xai-key"),
+            client=_FailingClient("Primary LLM unreachable"),
+        )
+        system.specialists[agent_id] = _FailingSpecialist("Specialist unreachable")
+        if agent_id == AgentId.FACTS_RESEARCH:
+            system.intermediator.local_facts_fallback = None
+
+        decision = RoutingDecision(
+            selected_agent=agent_id,
+            confidence=0.9,
+            rationale="Fallback test.",
+            extracted_intent="fallback_test",
+        )
+        result = system.dispatch(query, decision=decision)
+        assert result.fallback_used is True
+        assert result.response is not None
+        assert result.response.agent_name.startswith("Offline Local Fallback (")
+        assert result.response.model == "local-fallback"
+        assert any(tc.tool_name == expected_tool for tc in result.response.tool_calls)
+        assert "local offline tools" in result.response.answer.lower()

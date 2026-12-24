@@ -163,14 +163,23 @@ def _render_result_metadata(result: OrchestrationResult) -> None:
             mode_tag = " &bull; Fact Check"
         elif result.facts_mode == "research":
             mode_tag = " &bull; Research"
+        badge_color = "#D97706" if result.fallback_used else meta.color
+        badge_icon = "⚠️" if result.fallback_used else meta.icon
+        fallback_tag = " &bull; Fallback" if result.fallback_used else ""
         st.markdown(
-            f'<div class="route-badge" style="background:{meta.color};">'
-            f"{INTERMEDIATOR_META.icon} &rarr; {meta.icon} {display_name}"
-            f"{mode_tag} &bull; {confidence_pct}% confidence</div>",
+            f'<div class="route-badge" style="background:{badge_color};">'
+            f"{INTERMEDIATOR_META.icon} &rarr; {badge_icon} {display_name}"
+            f"{mode_tag}{fallback_tag} &bull; {confidence_pct}% confidence</div>",
             unsafe_allow_html=True,
         )
+        if result.fallback_used and result.fallback_reason:
+            st.caption(
+                f"Primary specialist unavailable — answered via fallback. See trace for details."
+            )
 
     with st.expander("🧭 Routing & Execution Trace", expanded=False):
+        if result.fallback_used and result.fallback_reason:
+            st.warning(f"**Fallback Reason:** {result.fallback_reason}")
         c1, c2, c3 = st.columns(3)
         c1.metric("Router Latency", f"{result.routing_latency_ms:.0f} ms")
         specialist_ms = result.response.latency_ms if result.response else 0.0

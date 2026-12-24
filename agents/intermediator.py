@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -13,7 +14,14 @@ from agents.incident_response import IncidentResponseAgent
 from agents.remote_facts_research import RemoteFactsResearchAgent
 from core.config import Settings
 from core.llm_client import create_grok_client
-from core.schemas import AgentId, OrchestrationResult, RoutingDecision
+from core.registry import SPECIALIST_METADATA
+from core.schemas import (
+    AgentId,
+    AgentResponse,
+    OrchestrationResult,
+    RoutingDecision,
+    ToolCallRecord,
+)
 from tools.code_review_tools import CodeReviewToolset
 from tools.hospitality_tools import HospitalityToolset
 from tools.incident_tools import IncidentToolset
@@ -110,10 +118,15 @@ class IntermediatorAgent:
         client: Any,
         settings: Settings,
         specialists: dict[AgentId, Any],
+        *,
+        local_facts_fallback: Any | None = None,
+        fallback_toolsets: dict[AgentId, Any] | None = None,
     ) -> None:
         self.client = client
         self.settings = settings
         self.specialists = specialists
+        self.local_facts_fallback = local_facts_fallback
+        self.fallback_toolsets = fallback_toolsets or {}
 
     def _build_routing_prompt(
         self,
@@ -194,31 +207,18 @@ class IntermediatorAgent:
         )
         return decision, routing_ms, clarification_only
 
-    def dispatch(
+    def _invoke_specialist(
         self,
+        specialist: Any,
         query: str,
         decision: RoutingDecision,
-        routing_latency_ms: float = 0.0,
-        history: list[dict[str, str]] | None = None,
-        facts_mode: str | None = None,
-    ) -> OrchestrationResult:
-        """Execute the already-selected specialist agent for a routed query."""
-        cleaned_query = query.strip()
-        dispatch_started = time.perf_counter()
-        specialist = self.specialists[decision.selected_agent]
-
-        resolved_facts_mode: str | None = None
-        if decision.selected_agent == AgentId.FACTS_RESEARCH:
-            raw_mode = (facts_mode or decision.facts_mode or "").strip().lower()
-            if raw_mode in {"check", "fact", "facts", "fact_check", "fact-check", "verify"}:
-                resolved_facts_mode = "check"
-            elif raw_mode in {"research", "deep_research", "deep-research"}:
-                resolved_facts_mode = "research"
-            else:
-                resolved_facts_mode = "research"
+        history: list[dict[str, str]] | None,
+        resolved_facts_mode: str | None,
+    ) -> AgentResponse:
+        if decision.selected_agent == AgentId.FACTS_RESEARCH and resolved_facts_mode:
             if isinstance(specialist, RemoteFactsResearchAgent):
-                agent_response = specialist.run(
-                    cleaned_query,
+                response = specialist.run(
+                    query,
                     routing=decision,
                     history=history,
                     mode=resolved_facts_mode,
@@ -229,16 +229,292 @@ class IntermediatorAgent:
                     if resolved_facts_mode == "check"
                     else "[Selected mode: Research — provide a thorough, well-structured research synthesis with key facts and sources.]"
                 )
-                agent_response = specialist.run(
-                    f"{mode_hint}\n\n{cleaned_query}",
+                response = specialist.run(
+                    f"{mode_hint}\n\n{query}",
                     routing=decision,
                     history=history,
                 )
         else:
-            agent_response = specialist.run(
-                cleaned_query,
+            response = specialist.run(
+                query,
                 routing=decision,
                 history=history,
+            )
+
+        if response is None or not (getattr(response, "answer", "") or "").strip():
+            raise RuntimeError("Specialist returned an empty response.")
+        return response
+
+    def _run_offline_fallback(
+        self,
+        query: str,
+        decision: RoutingDecision,
+    ) -> tuple[str, list[ToolCallRecord]]:
+        """Best-effort read-only local fallback when both specialist and backup LLM fail."""
+        agent_id = decision.selected_agent
+        meta = SPECIALIST_METADATA[agent_id]
+        toolset = self.fallback_toolsets.get(agent_id)
+        records: list[ToolCallRecord] = []
+        sections: list[str] = [
+            f"The **{meta.name}** and backup LLM are currently unavailable. "
+            "Here is what I could gather using local offline tools:"
+        ]
+
+        if toolset is not None:
+            try:
+                if agent_id == AgentId.FACTS_RESEARCH:
+                    res = toolset.search_knowledge_base(query, max_results=3)
+                    records.append(
+                        ToolCallRecord(
+                            tool_name="search_knowledge_base",
+                            arguments={"query": query},
+                            result=res,
+                        )
+                    )
+                    if res.get("results"):
+                        for item in res["results"]:
+                            facts = "\n".join(f"  - {fact}" for fact in item["facts"])
+                            sources = ", ".join(item["sources"])
+                            sections.append(
+                                f"**{item['topic']}** ({item['category']})\n"
+                                f"{item['summary']}\n{facts}\n*Sources: {sources}*"
+                            )
+                    else:
+                        topics = ", ".join(res.get("available_topics", []))
+                        sections.append(
+                            f"No matching local knowledge base entries found. Available topics: {topics}."
+                        )
+
+                elif agent_id == AgentId.HOSPITALITY:
+                    lowered = query.lower()
+                    known_cities = sorted({h["city"] for h in toolset.hotels})
+                    matched_city = next((c for c in known_cities if c.lower() in lowered), "")
+                    res = toolset.search_hotels(city=matched_city)
+                    records.append(
+                        ToolCallRecord(
+                            tool_name="search_hotels",
+                            arguments={"city": matched_city},
+                            result=res,
+                        )
+                    )
+                    hotels = res.get("hotels", [])[:5]
+                    if hotels:
+                        lines = [
+                            f"- **{h['name']}** (`{h['id']}`) — {h['city']}, ⭐ {h['rating']}, from ${h['starting_price_usd']}/night"
+                            for h in hotels
+                        ]
+                        sections.append("**Available Hotels**\n" + "\n".join(lines))
+                    else:
+                        sections.append(f"Available demo cities: {', '.join(known_cities)}.")
+
+                elif agent_id == AgentId.CODE_REVIEW:
+                    fenced = re.search(r"```(?:\w+)?\s*\n(.*?)\n```", query, flags=re.DOTALL)
+                    snippet = fenced.group(1) if fenced else query
+                    sec = toolset.scan_security_issues(snippet)
+                    ast_info = toolset.analyze_python_syntax_and_ast(snippet)
+                    records.extend(
+                        [
+                            ToolCallRecord(
+                                tool_name="scan_security_issues",
+                                arguments={"code": "<snippet>"},
+                                result=sec,
+                            ),
+                            ToolCallRecord(
+                                tool_name="analyze_python_syntax_and_ast",
+                                arguments={"code": "<snippet>"},
+                                result=ast_info,
+                            ),
+                        ]
+                    )
+                    lines = []
+                    for issue in sec.get("issues", []):
+                        lines.append(
+                            f"- **[{issue['severity']}]** Line {issue['line']} (`{issue['rule']}`): {issue['recommendation']}"
+                        )
+                    if not ast_info.get("valid_python_syntax", True):
+                        err = ast_info.get("error", {})
+                        lines.append(
+                            f"- **[SyntaxError]** Line {err.get('line')}: {err.get('message')}"
+                        )
+                    for finding in ast_info.get("findings", []):
+                        lines.append(
+                            f"- **[AST]** Line {finding['line']} (`{finding['type']}`): {finding['message']}"
+                        )
+                    sections.append(
+                        "**Static Analysis Findings**\n" + ("\n".join(lines) if lines else "No automated issues detected.")
+                    )
+
+                elif agent_id == AgentId.INCIDENT_RESPONSE:
+                    sev = toolset.classify_severity(summary=query)
+                    rbs = toolset.search_runbooks(query)
+                    records.extend(
+                        [
+                            ToolCallRecord(
+                                tool_name="classify_severity",
+                                arguments={"summary": query},
+                                result=sev,
+                            ),
+                            ToolCallRecord(
+                                tool_name="search_runbooks",
+                                arguments={"query": query},
+                                result=rbs,
+                            ),
+                        ]
+                    )
+                    sections.append(
+                        f"**Preliminary Triage:** `{sev['severity']}` | Response SLA: {sev['response_sla']} | Escalation: {sev['escalation']}"
+                    )
+                    if rbs.get("runbooks"):
+                        rb = rbs["runbooks"][0]
+                        steps = "\n".join(f"- {step}" for step in rb["immediate_actions"])
+                        sections.append(f"**Matching Runbook: {rb['title']} (`{rb['id']}`)**\n{steps}")
+            except Exception as tool_exc:
+                records.append(
+                    ToolCallRecord(
+                        tool_name="offline_fallback",
+                        arguments={"agent": agent_id.value},
+                        error=f"{type(tool_exc).__name__}: {tool_exc}",
+                    )
+                )
+
+        if len(sections) == 1:
+            sections.append("Please retry in a moment or check your API/network configuration.")
+        return "\n\n".join(sections), records
+
+    def _run_fallback(
+        self,
+        query: str,
+        decision: RoutingDecision,
+        history: list[dict[str, str]] | None,
+        error_reason: str,
+    ) -> AgentResponse:
+        """Fallback to Intermediator direct LLM response, then offline local tools."""
+        meta = SPECIALIST_METADATA[decision.selected_agent]
+        started = time.perf_counter()
+
+        try:
+            messages: list[dict[str, str]] = [
+                {
+                    "role": "system",
+                    "content": (
+                        f"You are the Intermediator Agent acting as a temporary backup because "
+                        f"the {meta.name} could not handle this request right now. "
+                        "Give a clear, accurate, concise answer directly to the user. "
+                        "Be transparent about any information you cannot verify live (such as real-time "
+                        "room bookings or ticket creation)."
+                    ),
+                }
+            ]
+            if history:
+                for msg in history[-6:]:
+                    role = msg.get("role", "user")
+                    if role in ("user", "assistant"):
+                        messages.append(
+                            {"role": role, "content": str(msg.get("content", ""))[:500]}
+                        )
+            messages.append({"role": "user", "content": query})
+
+            resp = self.client.chat.completions.create(
+                model=self.settings.model,
+                messages=messages,
+                temperature=self.settings.specialist_temperature,
+            )
+            answer = (getattr(resp.choices[0].message, "content", None) or "").strip()
+            if not answer:
+                raise RuntimeError("Backup LLM returned an empty response.")
+            return AgentResponse(
+                agent_id=decision.selected_agent,
+                agent_name=f"Intermediator Fallback ({meta.name})",
+                answer=answer,
+                tool_calls=[],
+                model=self.settings.model,
+                latency_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
+        except Exception:
+            offline_answer, records = self._run_offline_fallback(query, decision)
+            return AgentResponse(
+                agent_id=decision.selected_agent,
+                agent_name=f"Offline Local Fallback ({meta.name})",
+                answer=offline_answer,
+                tool_calls=records,
+                model="local-fallback",
+                latency_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
+
+    def dispatch(
+        self,
+        query: str,
+        decision: RoutingDecision,
+        routing_latency_ms: float = 0.0,
+        history: list[dict[str, str]] | None = None,
+        facts_mode: str | None = None,
+    ) -> OrchestrationResult:
+        """Execute the selected specialist with automatic fallback if it stops responding."""
+        cleaned_query = query.strip()
+        dispatch_started = time.perf_counter()
+        meta = SPECIALIST_METADATA[decision.selected_agent]
+
+        resolved_facts_mode: str | None = None
+        if decision.selected_agent == AgentId.FACTS_RESEARCH:
+            raw_mode = (facts_mode or decision.facts_mode or "").strip().lower()
+            if raw_mode in {"check", "fact", "facts", "fact_check", "fact-check", "verify"}:
+                resolved_facts_mode = "check"
+            elif raw_mode in {"research", "deep_research", "deep-research"}:
+                resolved_facts_mode = "research"
+            else:
+                resolved_facts_mode = "research"
+
+        fallback_used = False
+        errors: list[str] = []
+        agent_response: AgentResponse | None = None
+
+        specialist = self.specialists.get(decision.selected_agent)
+        if specialist is None:
+            errors.append(f"{meta.name} is not registered or unavailable.")
+        else:
+            try:
+                agent_response = self._invoke_specialist(
+                    specialist,
+                    cleaned_query,
+                    decision,
+                    history,
+                    resolved_facts_mode,
+                )
+            except Exception as exc:
+                errors.append(f"{meta.name} failed ({type(exc).__name__}: {exc})")
+
+        # Tier 1 fallback: if remote Facts & Research failed, try built-in local FactsResearchAgent.
+        if (
+            agent_response is None
+            and decision.selected_agent == AgentId.FACTS_RESEARCH
+            and self.local_facts_fallback is not None
+            and specialist is not self.local_facts_fallback
+        ):
+            fallback_used = True
+            try:
+                local_resp = self._invoke_specialist(
+                    self.local_facts_fallback,
+                    cleaned_query,
+                    decision,
+                    history,
+                    resolved_facts_mode,
+                )
+                agent_response = local_resp.model_copy(
+                    update={"agent_name": f"{meta.name} (Local Fallback)"}
+                )
+            except Exception as local_exc:
+                errors.append(
+                    f"Local {meta.name} fallback failed ({type(local_exc).__name__}: {local_exc})"
+                )
+
+        # Tier 2 / Tier 3 fallback: Intermediator direct LLM -> offline read-only local tools.
+        if agent_response is None:
+            fallback_used = True
+            agent_response = self._run_fallback(
+                cleaned_query,
+                decision=decision,
+                history=history,
+                error_reason=" | ".join(errors),
             )
 
         specialist_ms = round((time.perf_counter() - dispatch_started) * 1000, 2)
@@ -248,6 +524,8 @@ class IntermediatorAgent:
             response=agent_response,
             clarification_only=False,
             facts_mode=resolved_facts_mode,
+            fallback_used=fallback_used,
+            fallback_reason=" | ".join(errors) if fallback_used else "",
             routing_latency_ms=routing_latency_ms,
             total_latency_ms=round(routing_latency_ms + specialist_ms, 2),
         )
@@ -299,6 +577,9 @@ class MultiAgentSystem:
         self.code_review_tools = code_review_tools or CodeReviewToolset()
         self.incident_tools = incident_tools or IncidentToolset()
 
+        local_facts_agent = FactsResearchAgent(
+            self.client, self.settings, self.research_tools
+        )
         if facts_research_agent is not None:
             selected_facts_agent: Any = facts_research_agent
         elif (
@@ -314,9 +595,7 @@ class MultiAgentSystem:
                 auth_prefix=self.settings.facts_agent_auth_prefix,
             )
         else:
-            selected_facts_agent = FactsResearchAgent(
-                self.client, self.settings, self.research_tools
-            )
+            selected_facts_agent = local_facts_agent
 
         self.specialists: dict[AgentId, BaseSpecialistAgent | Any] = {
             AgentId.FACTS_RESEARCH: selected_facts_agent,
@@ -334,6 +613,13 @@ class MultiAgentSystem:
             client=self.client,
             settings=self.settings,
             specialists=self.specialists,
+            local_facts_fallback=local_facts_agent,
+            fallback_toolsets={
+                AgentId.FACTS_RESEARCH: self.research_tools,
+                AgentId.HOSPITALITY: self.hospitality_tools,
+                AgentId.CODE_REVIEW: self.code_review_tools,
+                AgentId.INCIDENT_RESPONSE: self.incident_tools,
+            },
         )
 
     def route(

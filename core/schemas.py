@@ -89,5 +89,7 @@ class OrchestrationResult(BaseModel):
     response: AgentResponse | None = None
     clarification_only: bool = False
     facts_mode: str | None = None
+    fallback_used: bool = False
+    fallback_reason: str = ""
     routing_latency_ms: float = 0.0
     total_latency_ms: float = 0.0
