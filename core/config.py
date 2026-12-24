@@ -23,7 +23,6 @@ GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 # Both support tool calling and strict JSON schema output, which this app needs.
 GROQ_MODELS: list[str] = [
     "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
 ]
 
 
