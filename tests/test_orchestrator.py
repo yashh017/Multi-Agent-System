@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from agents.base import callable_to_openai_tool
 from agents.facts_research import FactsResearchAgent
 from agents.intermediator import MultiAgentSystem
+from agents.remote_code_review import RemoteCodeReviewAgent
 from agents.remote_facts_research import RemoteAgentError, RemoteFactsResearchAgent
 from core.config import Settings
 from core.schemas import AgentId, RoutingDecision
@@ -625,6 +626,8 @@ def test_any_specialist_failure_falls_back_to_intermediator_direct_llm() -> None
         system.specialists[agent_id] = _FailingSpecialist("503 refusing requests")
         if agent_id == AgentId.FACTS_RESEARCH:
             system.intermediator.local_facts_fallback = None
+        if agent_id == AgentId.CODE_REVIEW:
+            system.intermediator.local_code_review_fallback = None
 
         result = system.ask(f"Test query for {agent_id.value}")
         assert result.fallback_used is True
@@ -672,6 +675,8 @@ def test_offline_local_tool_fallback_when_specialist_and_llm_both_fail() -> None
         system.specialists[agent_id] = _FailingSpecialist("Specialist unreachable")
         if agent_id == AgentId.FACTS_RESEARCH:
             system.intermediator.local_facts_fallback = None
+        if agent_id == AgentId.CODE_REVIEW:
+            system.intermediator.local_code_review_fallback = None
 
         decision = RoutingDecision(
             selected_agent=agent_id,
@@ -686,3 +691,109 @@ def test_offline_local_tool_fallback_when_specialist_and_llm_both_fail() -> None
         assert result.response.model == "local-fallback"
         assert any(tc.tool_name == expected_tool for tc in result.response.tool_calls)
         assert "local offline tools" in result.response.answer.lower()
+
+
+def test_remote_code_review_sse_and_headers(monkeypatch: Any) -> None:
+    import io
+    import urllib.request
+
+    captured: dict[str, Any] = {}
+
+    class _FakeSSEResponse(io.BytesIO):
+        headers = {"Content-Type": "text/event-stream"}
+
+        def __enter__(self) -> "_FakeSSEResponse":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            self.close()
+
+    def _fake_urlopen(req: Any, timeout: float = 0) -> _FakeSSEResponse:
+        captured["url"] = req.full_url
+        captured["api_key"] = req.get_header("X-api-key")
+        captured["provider"] = req.get_header("X-provider")
+        captured["provider_key"] = req.get_header("X-provider-key")
+        captured["body"] = json.loads(req.data.decode("utf-8"))
+        sse = (
+            'event: step\ndata: {"name": "Scanning code"}\n\n'
+            'event: token\ndata: {"text": "Partial "}\n\n'
+            'event: result\ndata: {"answer": "Found command injection risk.", "findings": [{"severity": "HIGH", "file": "app.py", "line": 5, "title": "Avoid shell=True"}]}\n\n'
+        )
+        return _FakeSSEResponse(sse.encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    decision = RoutingDecision(
+        selected_agent=AgentId.CODE_REVIEW,
+        confidence=0.97,
+        rationale="Code review query.",
+        extracted_intent="security_review",
+    )
+    client = _FakeClient([_make_completion(content=decision.model_dump_json())])
+    settings = Settings(
+        api_key="test-xai-key",
+        code_review_agent_api_url="himanshu-coderreview.centralindia.cloudapp.azure.com",
+        code_review_agent_api_key="svc-key-123",
+        code_review_agent_provider="gemini",
+        code_review_agent_provider_key="prov-key-456",
+        code_review_agent_repo_id="repo-1",
+    )
+    system = MultiAgentSystem(settings=settings, client=client)
+
+    assert isinstance(system.specialists[AgentId.CODE_REVIEW], RemoteCodeReviewAgent)
+    result = system.ask("Review this snippet")
+    assert captured["url"] == "https://himanshu-coderreview.centralindia.cloudapp.azure.com/v1/agent/ask"
+    assert captured["api_key"] == "svc-key-123"
+    assert captured["provider"] == "gemini"
+    assert captured["provider_key"] == "prov-key-456"
+    assert captured["body"] == {"query": "Review this snippet", "mode": "qa", "repo_id": "repo-1"}
+    assert result.fallback_used is False
+    assert result.response is not None
+    assert result.response.agent_name == "Code Review Agent (Remote)"
+    assert "Found command injection risk." in result.response.answer
+    assert "Avoid shell=True" in result.response.answer
+    assert result.response.tool_calls[0].result["steps"] == ["Scanning code"]
+    assert result.response.tool_calls[0].result["finding_count"] == 1
+
+
+def test_remote_code_review_401_falls_back_to_local_agent(monkeypatch: Any) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    def _fake_urlopen(req: Any, timeout: float = 0) -> Any:
+        raise urllib.error.HTTPError(
+            url=req.full_url,
+            code=401,
+            msg="Unauthorized",
+            hdrs=None,  # type: ignore[arg-type]
+            fp=io.BytesIO(b'{"detail":"Invalid API key"}'),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    decision = RoutingDecision(
+        selected_agent=AgentId.CODE_REVIEW,
+        confidence=0.96,
+        rationale="Code review query.",
+        extracted_intent="review_code",
+    )
+    client = _FakeClient(
+        [
+            _make_completion(content=decision.model_dump_json()),
+            _make_completion(content="Reviewed by local Code Review fallback."),
+        ]
+    )
+    settings = Settings(
+        api_key="test-xai-key",
+        code_review_agent_api_url="https://himanshu-coderreview.centralindia.cloudapp.azure.com/v1/agent/ask",
+        code_review_agent_api_key="bad-key",
+    )
+    system = MultiAgentSystem(settings=settings, client=client)
+
+    result = system.ask("Review this code")
+    assert result.fallback_used is True
+    assert "HTTP 401" in result.fallback_reason
+    assert result.response is not None
+    assert result.response.agent_name == "Code Review Agent (Local Fallback)"
+    assert "local Code Review fallback" in result.response.answer
