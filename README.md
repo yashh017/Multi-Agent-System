@@ -1,8 +1,9 @@
-# 5-Agent Multi-Agent System (xAI Grok / Groq + Streamlit)
+# Multi-Agent System (xAI Grok / Groq + Streamlit)
 
 A standalone Python multi-agent hub powered by OpenAI-compatible LLM APIs (**xAI Grok** or **Groq**) and **Streamlit**, with optional integration for an external **Facts & Research** HTTP agent and automatic **3-tier fallback handling**.
 
 Every user query enters through a single **Intermediator Agent**, which uses strict JSON schema structured outputs (`response_format` → `RoutingDecision`) to:
+
 1. Extract intent, entities, and confidence.
 2. Route the query to **exactly one** of the four specialist agents (or ask a clarifying question when genuinely ambiguous).
 3. For `facts_research` queries, **automatically decide the mode**:
@@ -33,26 +34,29 @@ flowchart TD
 
 ### The 5 Agents
 
-| Agent | Role | Tools / Integration |
-| :--- | :--- | :--- |
-| **Intermediator Agent** | Front-door analyzer, router, `facts_mode` classifier (`check` vs `research`), clarification handler, and fallback coordinator | Strict JSON schema routing (`RoutingDecision`) with recent conversation context |
-| **Facts & Research Agent** | Fact verification, research synthesis, citations, and quantitative checks | **Remote HTTP API** (when configured) or local tools: `search_knowledge_base`, `lookup_fact_sheet`, `verify_claim`, `calculate_expression` (safe AST math) |
-| **Hospitality Agent** | Hotel searches, availability, bookings, cancellations, and dining recommendations | `search_hotels`, `check_room_availability`, `create_reservation`, `lookup_reservation`, `cancel_reservation`, `recommend_dining` (stateful mock store) |
-| **Code Review Agent** | Bug detection, security scans, complexity metrics, style feedback, and refactoring | `analyze_python_syntax_and_ast`, `scan_security_issues`, `calculate_code_metrics`, `check_style_patterns` (real static analysis, no `exec`/`eval`) |
-| **Incident Response Agent** | Outage triage, log parsing, runbook lookup, and ticket tracking | `classify_severity`, `search_runbooks`, `parse_error_logs`, `create_incident_ticket`, `list_active_incidents`, `update_incident_status` (stateful mock tracker) |
+| Agent                       | Role                                                                                                                          | Tools / Integration                                                                                                                                             |
+| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Intermediator Agent**     | Front-door analyzer, router, `facts_mode` classifier (`check` vs `research`), clarification handler, and fallback coordinator | Strict JSON schema routing (`RoutingDecision`) with recent conversation context                                                                                 |
+| **Facts & Research Agent**  | Fact verification, research synthesis, citations, and quantitative checks                                                     | **Remote HTTP API** (when configured) or local tools: `search_knowledge_base`, `lookup_fact_sheet`, `verify_claim`, `calculate_expression` (safe AST math)      |
+| **Hospitality Agent**       | Hotel searches, availability, bookings, cancellations, and dining recommendations                                             | `search_hotels`, `check_room_availability`, `create_reservation`, `lookup_reservation`, `cancel_reservation`, `recommend_dining` (stateful mock store)          |
+| **Code Review Agent**       | Bug detection, security scans, complexity metrics, style feedback, and refactoring                                            | `analyze_python_syntax_and_ast`, `scan_security_issues`, `calculate_code_metrics`, `check_style_patterns` (real static analysis, no `exec`/`eval`)              |
+| **Incident Response Agent** | Outage triage, log parsing, runbook lookup, and ticket tracking                                                               | `classify_severity`, `search_runbooks`, `parse_error_logs`, `create_incident_ticket`, `list_active_incidents`, `update_incident_status` (stateful mock tracker) |
 
 ---
 
 ## Key Features
 
 ### 1. Automatic Fact-Check vs. Research Routing
+
 When the Intermediator routes a query to `facts_research`, it also sets `facts_mode` in the same structured routing call:
-- **`check` (Fact Check):** *"Verify whether the James Webb Space Telescope orbits the Earth."*
-- **`research` (Research):** *"Does homework improve school results?"*
+
+- **`check` (Fact Check):** _"Verify whether the James Webb Space Telescope orbits the Earth."_
+- **`research` (Research):** _"Does homework improve school results?"_
 
 The selected mode is displayed as a badge on the assistant message (`• Fact Check` / `• Research`) and recorded under **Routing & Execution Trace**.
 
 ### 2. Optional Remote Facts & Research Agent
+
 You can plug in an external Facts & Research API via `.env` without modifying code. When configured, `MultiAgentSystem` routes `facts_research` queries to `RemoteFactsResearchAgent` (`agents/remote_facts_research.py`).
 
 - **Expected request format (`POST`, JSON):**
@@ -68,6 +72,7 @@ You can plug in an external Facts & Research API via `.env` without modifying co
 - If either `FACTS_AGENT_API_URL` or `FACTS_AGENT_API_KEY` is blank or still a `your_...` placeholder, the app automatically uses the built-in local `FactsResearchAgent`.
 
 ### 3. Automatic 3-Tier Fallback
+
 If any of the 4 specialist agents stops accepting requests, errors out, times out, returns an empty answer, or is unregistered, the Intermediator degrades gracefully instead of crashing:
 
 1. **Tier 1 (Remote Facts & Research only):** Falls back to the built-in local `FactsResearchAgent` (preserving the selected `facts_mode`).
@@ -81,6 +86,7 @@ If any of the 4 specialist agents stops accepting requests, errors out, times ou
 When any fallback triggers, the UI shows an amber **`⚠️ ... • Fallback`** badge and records the exact failure reason inside **Routing & Execution Trace**.
 
 ### 4. xAI Grok & Groq Auto-Detection
+
 - Put an **xAI** key in `XAI_API_KEY` → uses `https://api.x.ai/v1` and Grok models (`grok-4.3`, `grok-4.5`, `grok-4.6`, `grok-4.7`).
 - Put a **Groq** key (`gsk_...`) in `XAI_API_KEY` → automatically switches to `https://api.groq.com/openai/v1` and Groq models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`).
 - `core/llm_client.py` sets `Accept-Encoding: gzip, deflate` on the OpenAI client to avoid Brotli decompression errors with older `brotlicffi` builds (such as Anaconda's `1.1.0.0`).
@@ -90,12 +96,14 @@ When any fallback triggers, the UI shows an amber **`⚠️ ... • Fallback`** 
 ## Quick Start
 
 ### 1. Install dependencies
+
 ```powershell
 cd multi_agent_system
 pip install -r requirements.txt
 ```
 
 ### 2. Configure `.env`
+
 Create a `.env` file in `multi_agent_system/` (already gitignored):
 
 ```env
@@ -117,26 +125,32 @@ FACTS_AGENT_TIMEOUT=130
 > You can also enter or override your primary API key in the Streamlit sidebar at runtime.
 
 ### 3. Run the Streamlit app
+
 ```powershell
 streamlit run app.py
 ```
 
 If `streamlit` is installed in your Anaconda environment rather than the default `PATH` Python:
+
 ```powershell
 C:\ProgramData\anaconda3\python.exe -m streamlit run app.py
 ```
 
 The UI opens at `http://localhost:8501` with three tabs:
+
 - **💬 Chat:** Main chat interface with routing badges, fallback indicators, and expandable **Routing & Execution Trace**.
 - **📊 Live State:** Real-time view of demo hotel reservations, incident tickets, knowledge base topics, hotels catalog, and runbooks.
 - **🗺️ Architecture:** Visual overview of all 5 agents and their capabilities.
 
 ### 4. Run automated tests
+
 All tests run offline (no API key or network required):
+
 ```powershell
 pytest -v
 ```
-*(Or `C:\ProgramData\anaconda3\python.exe -m pytest -v` on Anaconda.)*
+
+_(Or `C:\ProgramData\anaconda3\python.exe -m pytest -v` on Anaconda.)_
 
 Currently **31 tests** cover tool unit logic, JSON tool schema generation, strict router schema validation, Groq/xAI config switching, remote agent payload/auth/error handling, automatic `facts_mode` selection, and all 3 fallback tiers.
 
@@ -144,11 +158,11 @@ Currently **31 tests** cover tool unit logic, JSON tool schema generation, stric
 
 ## Example Queries
 
-- **Facts & Research (`check`):** *"When was the James Webb Space Telescope launched, and verify whether it orbits the Earth?"*
-- **Facts & Research (`research`):** *"Does homework improve school results?"*
-- **Hospitality:** *"Find me a hotel in Tokyo under $250/night with at least a 4.5 rating and recommend a ramen spot."*
-- **Code Review:** *"Review this Python snippet for SQL injection, command injection, and complexity issues."*
-- **Incident Response:** *"Our payments API is down for 12,000 users with 503 DBPoolTimeout logs. Classify severity, pull the runbook, and open an incident ticket."*
+- **Facts & Research (`check`):** _"When was the James Webb Space Telescope launched, and verify whether it orbits the Earth?"_
+- **Facts & Research (`research`):** _"Does homework improve school results?"_
+- **Hospitality:** _"Find me a hotel in Tokyo under $250/night with at least a 4.5 rating and recommend a ramen spot."_
+- **Code Review:** _"Review this Python snippet for SQL injection, command injection, and complexity issues."_
+- **Incident Response:** _"Our payments API is down for 12,000 users with 503 DBPoolTimeout logs. Classify severity, pull the runbook, and open an incident ticket."_
 
 ---
 
